@@ -1,0 +1,44 @@
+# Production-style stack: PostgreSQL + API + separate scheduled-job worker.
+# Usage:  cp backend/.env.example backend/.env  (fill it in)  &&  docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: oakcraft_seo
+      POSTGRES_USER: oakcraft
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oakcraft -d oakcraft_seo"]
+      interval: 10s
+      retries: 6
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://oakcraft:${POSTGRES_PASSWORD}@db:5432/oakcraft_seo
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["127.0.0.1:8000:8000"]   # put a TLS reverse proxy (Caddy/Nginx) in front
+    volumes: [appdata:/data]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 15s
+      retries: 10
+      start_period: 30s
+
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://oakcraft:${POSTGRES_PASSWORD}@db:5432/oakcraft_seo
+    command: ["python", "-m", "app.worker"]       # migrations are run once, by the api service
+    depends_on: { api: { condition: service_healthy } }
+    volumes: [appdata:/data]
+
+volumes:
+  pgdata:
+  appdata:
