@@ -16,7 +16,14 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: npm ci && npm run build
       - name: Write runtime config (API URL only — no secrets)
-        run: echo "window.OAKCRAFT_CONFIG = { API_BASE: \"${{ vars.API_BASE }}\" };" > dist/config.js
+        # A block scalar, because "API_BASE:" inside the echo makes YAML read a
+        # single-line `run:` as a nested mapping. That is what made GitHub reject
+        # this workflow as invalid, so it never ran at all.
+        run: |
+          if [ -z "${{ vars.API_BASE }}" ]; then
+            echo "::warning::Repository variable API_BASE is not set, so the published site has no backend to talk to."
+          fi
+          echo "window.OAKCRAFT_CONFIG = { API_BASE: \"${{ vars.API_BASE }}\" };" > dist/config.js
       - uses: actions/upload-pages-artifact@v3
         with: { path: frontend/dist }
   deploy:
