@@ -22,7 +22,15 @@ jobs:
         run: pytest -q
         env: { TEST_DATABASE_URL: "postgresql+psycopg://oak:oakpass@localhost:5432/oak_test" }
       - name: Migrations match models
-        run: alembic upgrade head && alembic check
+        # The PostgreSQL test step above ran against oak_test and created every
+        # table in it, so `alembic upgrade head` here failed with
+        # DuplicateTable: relation "action_items" already exists. The migrations
+        # were fine; the database was not empty. Start from a clean schema.
+        run: |
+          PGPASSWORD=oakpass psql -h localhost -U oak -d oak_test \
+            -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+          alembic upgrade head
+          alembic check
         env: { DATABASE_URL: "postgresql+psycopg://oak:oakpass@localhost:5432/oak_test", DATA_DIR: /tmp/oak, AUTO_CREATE_TABLES: "false" }
   frontend:
     runs-on: ubuntu-latest
